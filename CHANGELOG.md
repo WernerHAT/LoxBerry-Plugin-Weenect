@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 (14.12.2026)
+- Neuer Befehl `alarm` (1/0): Alarmzonen-Automatik aus Loxone freigeben oder sperren, z.B. nur bei Dunkelheit
+- Beim Sperren: laufendes Alarm-Blinken aus, Modus zurück; beim Freigeben in der Zone: sofort blinken
+- Modus aus Loxone (`interval`) ist der Grundmodus; der schnelle Modus in Zonennähe kehrt zu ihm zurück, statt ihn zu überschreiben
+- MQTT: `alarm_armed`
+
 ## 0.4.0 (14.12.2026)
 - Vorwarnabstand zur Alarmzone (mit GPS-Genauigkeit und Hysterese)
 - Schneller Trackermodus in Zonennähe, danach Rückkehr zum vorherigen Modus

@@ -43,6 +43,8 @@ TOKENFILE = DATADIR + "/token.json"
 V5FILE = DATADIR + "/v5.json"
 STATEFILE = DATADIR + "/state.json"
 POKEFILE = DATADIR + "/refresh.flag"
+CONTROLFILE = DATADIR + "/control.json"     # von Loxone gesteuert: Freigabe Automatik + Basis-Modus
+NEARFILE = DATADIR + "/nearmode.json"        # vom Daemon geschrieben: Zonennaehe-Zustand
 
 API4 = os.environ.get("WEENECT_API4", "https://apiv4.weenect.com/v4/")
 API5 = os.environ.get("WEENECT_API5", "https://api.weenect.com/v5/")
@@ -577,6 +579,18 @@ def tracker_state(src, t, api, cfg):
     return st
 
 
+# --------------------------------------------------------------------------- Steuerung
+def load_control():
+    c = load_json(CONTROLFILE, {})
+    c.setdefault("armed", True)
+    c.setdefault("base", {})
+    return c
+
+
+def save_control(c):
+    save_json(CONTROLFILE, c)
+
+
 # --------------------------------------------------------------------------- commands
 def find_tracker(api, key):
     trackers = api.trackers()
@@ -600,13 +614,36 @@ def v5_or_v4(api, path5, body5, path4):
         api.v4("POST", path4)
 
 
-def run_command(api, cfg, tracker_key, cmd, value=None):
+def run_command(api, cfg, tracker_key, cmd, value=None, source="ext"):
+    """source='ext': Befehl von Loxone/Webinterface/MQTT; 'auto': von der Alarmzonen-Automatik."""
+    cmd = cmd.lower()
+    if cmd == "alarm":
+        on = str(value).strip().lower() in ("1", "on", "ein", "true")
+        ctl = load_control()
+        ctl["armed"] = on
+        save_control(ctl)
+        res = "Alarmzonen-Automatik %s" % ("freigegeben" if on else "gesperrt")
+        log.info(res)
+        try:
+            open(POKEFILE, "w").close()
+        except Exception:
+            pass
+        return res
     t = find_tracker(api, tracker_key)
     tid = t["id"]
-    cmd = cmd.lower()
+    key = slug(t.get("name") or str(tid))
     base = "user/tracker/%s/" % tid
     if cmd == "interval":
         mode = normalize_mode(value)
+        if source == "ext":
+            ctl = load_control()
+            ctl["base"][key] = mode
+            save_control(ctl)
+            near = load_json(NEARFILE, {}).get(key, {}).get("near")
+            if near and ctl.get("armed", True) and mode != "eco_plus":
+                res = "Modus %s gemerkt - wird nach Verlassen der Zonennaehe gesetzt" % mode
+                log.info("[%s] %s", t.get("name"), res)
+                return res
         via = api.set_mode(tid, mode)
         res = "Modus -> %s (%s min) [%s]" % (mode, MODES[mode], via)
     elif cmd in ("flash", "light"):
@@ -744,7 +781,7 @@ class AlarmZone:
     def _do(self, trk, minutes):
         def work():
             try:
-                res = run_command(self.api, self.cfg, trk, "flash", str(minutes))
+                res = run_command(self.api, self.cfg, trk, "flash", str(minutes), source="auto")
                 self.report(trk, "Alarmzone: " + res)
             except Exception as e:
                 log.error("Alarmzone-Aktion fehlgeschlagen: %s", e)
@@ -776,8 +813,15 @@ class AlarmZone:
         fits = [d for d in LIGHT_DURATIONS if d <= min(want, rest)]
         return fits[-1] if fits else 0
 
+    def disarm(self, trk):
+        """Automatik gesperrt: laufendes Alarm-Blinken beenden, Zustand zuruecksetzen."""
+        s = self.state.pop(trk, None)
+        if s and s.get("until", 0) > time.time():
+            log.info("[%s] Automatik gesperrt -> Licht aus", trk)
+            self._do(trk, 0)
+
     def check(self, trk, st, inside):
-        s = self.state.setdefault(trk, {"inside": None, "until": 0, "used": 0, "capped": False})
+        s = self.state.setdefault(trk, {"inside": 0, "until": 0, "used": 0, "capped": False})
         now = time.time()
         if s["inside"] is None:                     # Start des Daemons: nur Zustand merken
             s["inside"] = inside
@@ -814,7 +858,7 @@ class NearMode:
     """In Zonennaehe schnelleren Trackermodus setzen, danach vorherigen Modus wiederherstellen."""
     def __init__(self, api, cfg, report):
         self.api, self.cfg, self.report = api, cfg, report
-        self.file = DATADIR + "/nearmode.json"
+        self.file = NEARFILE
         self.state = load_json(self.file, {})      # trk -> {"near": bool, "prev": mode}
 
     def is_near(self, trk):
@@ -823,7 +867,7 @@ class NearMode:
     def _set(self, trk, mode, why):
         def work():
             try:
-                res = run_command(self.api, self.cfg, trk, "interval", mode)
+                res = run_command(self.api, self.cfg, trk, "interval", mode, source="auto")
                 self.report(trk, "%s: %s" % (why, res))
             except Exception as e:
                 log.error("Naehe-Modus fehlgeschlagen: %s", e)
@@ -838,7 +882,7 @@ class NearMode:
         lim = float(self.cfg.get("near_m") or 60)
         s = self.state.setdefault(trk, {"near": False, "prev": None})
         if not s["near"] and d <= lim:
-            cur = st.get("mode") or "smart"
+            cur = load_control()["base"].get(trk) or st.get("mode") or "smart"
             s["near"] = True
             if cur != target:
                 s["prev"] = cur
@@ -846,12 +890,21 @@ class NearMode:
                 self._set(trk, target, "Zonennaehe")
             save_json(self.file, self.state)
         elif s["near"] and d > lim + 20:
-            s["near"] = False
-            if s["prev"]:
-                log.info("[%s] %d m zur Zone -> zurueck auf %s", trk, d, s["prev"])
-                self._set(trk, s["prev"], "Zone verlassen")
-                s["prev"] = None
-            save_json(self.file, self.state)
+            self._leave(trk, s, "%d m zur Zone" % d)
+
+    def _leave(self, trk, s, why):
+        s["near"] = False
+        back = load_control()["base"].get(trk) or s.get("prev")
+        if back and back != (self.cfg.get("near_mode") or "").lower():
+            log.info("[%s] %s -> zurueck auf %s", trk, why, back)
+            self._set(trk, back, "Zonennaehe verlassen")
+        s["prev"] = None
+        save_json(self.file, self.state)
+
+    def disarm(self, trk):
+        s = self.state.get(trk)
+        if s and s.get("near"):
+            self._leave(trk, s, "Automatik gesperrt")
 
 # --------------------------------------------------------------------------- daemon
 def daemon():
@@ -904,11 +957,18 @@ def daemon():
                             pub["alarm_zone"] = 1 if any(st["zones"].get(z) for z in dz) else 0
                         else:
                             pub["alarm_zone"] = st["zones"].get(slug(az), 0)
-                        trig = alarm.triggered(key, st, pub["alarm_zone"])
+                        armed = load_control().get("armed", True)
+                        pub["alarm_armed"] = 1 if armed else 0
+                        if armed:
+                            trig = alarm.triggered(key, st, pub["alarm_zone"])
+                            alarm.check(key, st, trig)
+                            near.check(key, st)
+                            fast = fast or near.is_near(key)
+                        else:
+                            trig = 0
+                            alarm.disarm(key)
+                            near.disarm(key)
                         pub["alarm_active"] = trig
-                        alarm.check(key, st, trig)
-                        near.check(key, st)
-                        fast = fast or near.is_near(key)
                     for k, v in pub.items():
                         if v is None:
                             continue

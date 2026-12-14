@@ -38,6 +38,7 @@ Im LoxBerry MQTT Gateway `weenect/#` abonnieren. Pro Tracker gibt es retained To
 | `distance_home_m` | Abstand zu Zuhause (Koordinaten in den Einstellungen eintragen) |
 | `zone_<name>` | 1 = in dieser Weenect-Zone |
 | `alarm_zone` | 1 = in der Alarmzone |
+| `alarm_armed` | 1 = Automatik freigegeben |
 | `alarm_active` | 1 = Blinkauslöser aktiv (inkl. Vorwarnabstand) |
 | `dist_alarm_m` | Abstand zur Alarmzone in Metern |
 | `last_command` | Ergebnis des letzten Befehls |
@@ -50,6 +51,7 @@ Das MQTT Gateway legt daraus virtuelle Eingänge an, z.B. `weenect_minka_battery
 
 ```
 /plugins/weenect/cmd.php?t=<tracker>&c=interval&v=<v>     0 / 1 / 5 / 30s / 10s
+/plugins/weenect/cmd.php?t=<tracker>&c=alarm&v=<v>        Alarmzonen-Automatik 1 = frei, 0 = gesperrt
 /plugins/weenect/cmd.php?t=<tracker>&c=flash&v=5          Blinken 5 min (0 = aus)
 /plugins/weenect/cmd.php?t=<tracker>&c=light&v=5          Licht dauerhaft 5 min
 /plugins/weenect/cmd.php?t=<tracker>&c=ring               Klingeln
@@ -73,6 +75,10 @@ Die Zonen legst du wie gewohnt in der Weenect-App an. Im Plugin unter „Alarmzo
 - **Licht aus beim Verlassen.**
 
 Die Lage prüft das Plugin selbst anhand der Zonengeometrie (Polygon oder Kreis).
+
+**Freigabe aus Loxone:** Mit `c=alarm&v=0/1` lässt sich die ganze Automatik (Blinken und schneller Modus) sperren oder freigeben, z.B. nur bei Dunkelheit. Der Zustand bleibt auch über einen Neustart erhalten und wird als `alarm_armed` gemeldet. Beim Sperren geht ein laufendes Alarm-Blinken aus, und der Modus wird zurückgestellt. Wird die Automatik freigegeben, während der Tracker schon in der Zone ist, blinkt es sofort.
+
+**Modus aus Loxone + Zonennähe:** Der zuletzt per `c=interval` gesetzte Modus gilt als Grundmodus. Nach der Zonennähe kehrt das Plugin zu diesem zurück. Kommt ein neuer Modus, während der schnelle Modus aktiv ist, wird er gemerkt und erst danach gesetzt. Ausnahme: `0` (Eco Plus, z.B. Urlaub) wird immer sofort gesetzt.
 
 **Grenzen:** Die Reaktionszeit hängt vom GPS-Intervall des Trackers ab (Smart = 60 s). Liegt ein Teil des Gartens nah an der Zone, lösen Vorwarnung und schneller Modus auch dort aus. Die Abstände deshalb an das eigene Grundstück anpassen, `dist_alarm_m` in Loxone mitloggen hilft dabei.
 

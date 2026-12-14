@@ -62,6 +62,8 @@ if (!empty($wcfg["username"])) {
     $list = json_decode(shell_exec("$py list 2>/dev/null"), true);
 }
 $state = json_decode(@file_get_contents("$lbpdatadir/state.json"), true);
+$ctl = json_decode(@file_get_contents("$lbpdatadir/control.json"), true) ?: [];
+$armed = $ctl["armed"] ?? true;
 $logtail = htmlspecialchars(shell_exec("tail -n 40 " . escapeshellarg("$lbplogdir/weenect.log") . " 2>/dev/null") ?? "");
 $ip = LBSystem::get_localip();
 $topic = htmlspecialchars($wcfg["topic"] ?? "weenect");
@@ -87,6 +89,8 @@ LBWeb::lbheader("Weenect GPS Tracker", "", "");
 <p>Daemon: <b><?= $status === "running" ? "läuft" : "gestoppt" ?></b>
 <form method="post" style="display:inline"><input type="hidden" name="action" value="restart">
 <button data-inline="true" data-mini="true" type="submit">Neu starten</button></form></p>
+
+<p>Alarmzonen-Automatik: <b><?= $armed ? "freigegeben" : "gesperrt" ?></b> (steuerbar aus Loxone mit <code>c=alarm&amp;v=1/0</code>)</p>
 
 <div class="wn-box"><h3>Tracker</h3>
 <?php if ($list && !empty($list["ok"])): ?>
@@ -139,7 +143,7 @@ LBWeb::lbheader("Weenect GPS Tracker", "", "");
 <div class="wn-box"><h3>Befehl testen</h3>
 <form method="post"><input type="hidden" name="action" value="cmd"><div class="wn-grid">
  <label>Tracker (Name/ID)</label><input name="tracker" value="<?= $ex ?>">
- <label>Befehl</label><select name="cmd"><option>interval</option><option>flash</option><option>light</option><option>ring</option><option>vibrate</option><option>refresh</option><option>superlive</option><option>raw</option></select>
+ <label>Befehl</label><select name="cmd"><option>interval</option><option>alarm</option><option>flash</option><option>light</option><option>ring</option><option>vibrate</option><option>refresh</option><option>superlive</option><option>raw</option></select>
  <label>Wert</label><input name="value" placeholder="Intervall: 0/1/5 · Licht: Minuten (0=aus)">
 </div><button type="submit" data-inline="true">Senden</button></form></div>
 
@@ -150,6 +154,7 @@ Virtuelle Eingänge heißen dann <code><?= $topic ?>_<?= $ex ?>_battery</code> u
 <p><b>Befehle (Virtueller Ausgang):</b> Adresse <code>http://<?= $ip ?></code>, Befehle:</p>
 <pre>Intervall (Analog 0/1/5):  /plugins/weenect/cmd.php?t=<?= $ex ?>&amp;c=interval&amp;v=&lt;v&gt;
                            0 = Eco Plus (GPS aus) · 1 = Smart (1 min) · 5 = Eco (5 min)
+Automatik frei (Digital):  /plugins/weenect/cmd.php?t=<?= $ex ?>&amp;c=alarm&amp;v=&lt;v&gt;   (1 = dunkel/frei, 0 = gesperrt)
 Blinken (Taster):          /plugins/weenect/cmd.php?t=<?= $ex ?>&amp;c=flash&amp;v=5    (Minuten 1/2/5/10/30, 0 = aus)
 Licht dauerhaft:           /plugins/weenect/cmd.php?t=<?= $ex ?>&amp;c=light&amp;v=5
 Klingeln / Vibrieren:          /plugins/weenect/cmd.php?t=<?= $ex ?>&amp;c=ring   |  c=vibrate

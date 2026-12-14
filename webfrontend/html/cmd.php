@@ -4,7 +4,7 @@
 require_once "loxberry_system.php";
 header("Content-Type: application/json");
 
-$allowed = ["interval", "flash", "light", "ring", "vibrate", "refresh", "superlive"];
+$allowed = ["alarm", "interval", "flash", "light", "ring", "vibrate", "refresh", "superlive"];
 $t = $_GET["t"] ?? ($_GET["tracker"] ?? "");
 $c = strtolower($_GET["c"] ?? ($_GET["cmd"] ?? ""));
 $v = $_GET["v"] ?? ($_GET["value"] ?? "");
