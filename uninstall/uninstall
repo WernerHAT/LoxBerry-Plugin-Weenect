@@ -1,0 +1,4 @@
+#!/bin/bash
+pkill -f "weenect.py daemon" 2>/dev/null
+rm -f /dev/shm/weenect.pid
+exit 0

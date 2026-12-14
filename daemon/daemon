@@ -1,0 +1,6 @@
+#!/bin/bash
+# Wird von LoxBerry beim Booten als root ausgefuehrt
+. /etc/environment 2>/dev/null
+export LBHOMEDIR LBPBIN LBPCONFIG LBPDATA LBPLOG LBSCONFIG
+/bin/bash REPLACELBPBINDIR/weenectctl.sh start >/dev/null 2>&1
+exit 0

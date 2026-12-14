@@ -1,0 +1,9 @@
+{
+ "username": "",
+ "password": "",
+ "poll_seconds": 60,
+ "topic": "weenect",
+ "home_lat": "",
+ "home_lon": "",
+ "loglevel": "INFO"
+}
